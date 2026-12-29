@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
-from .reader import DAYS, Context, Reading
+from .reader import DAYS, SMALL_TALK, Context, Reading
 
 log = logging.getLogger("booking")
 
@@ -171,7 +171,8 @@ class Engine:
         return [q for q in self.settings["questions"] if q["id"] not in lead["answers"]]
 
     def _respond(self, lead: dict, text: str) -> None:
-        if lead["status"] == "closed":  # a new message after "no thanks" or a cancelled visit starts again
+        was_closed = lead["status"] == "closed"
+        if was_closed:  # a new message after "no thanks" or a cancelled visit starts again
             self._set(lead, status="chatting", stage="offering" if not self._open_questions(lead) else "qualifying")
         questions = self._open_questions(lead) if lead["stage"] == "qualifying" else []
         last = self._all("SELECT text FROM messages WHERE lead_id = ? AND sender = 'bot' ORDER BY rowid DESC LIMIT 1", lead["id"])
@@ -190,12 +191,35 @@ class Engine:
             self._hand_over(lead, "medical", "Medical question. The assistant did not answer and passed it to the team.")
         elif r.intent == "talk_to_person":
             self._hand_over(lead, "person", "Customer asked for a person.")
+        elif r.intent in SMALL_TALK and not (r.answers or r.slot or r.day):
+            self._chat(lead, r.intent, was_closed)
         elif lead["stage"] == "qualifying":
             self._qualify(lead, r, text)
         elif lead["stage"] == "offering":
             self._choose(lead, r, text)
         else:
             self._after_booking(lead, r, text)
+
+    def _chat(self, lead: dict, kind: str, was_closed: bool) -> None:
+        """Answer small talk, then return to where the booking was."""
+        self._set(lead, unclear=0)
+        line = f"chat_{kind}"
+        if was_closed and kind in ("thanks", "goodbye"):  # a polite ending does not start the booking again
+            self._set(lead, status="closed")
+            self._say(lead, line)
+        elif lead["stage"] == "booked":
+            if kind in ("thanks", "goodbye"):
+                self._say(lead, line)
+            else:
+                self._say(lead, line, "already_booked", slot=self.readable(self._booking(lead)))
+        elif kind == "goodbye":
+            self._say(lead, line, wait_for_reply=lead["status"] == "chatting")
+        elif lead["stage"] == "offering":
+            self._repeat_offer(lead, [line])
+        elif questions := self._open_questions(lead):
+            self._say(lead, line, questions[0]["ask"], wait_for_reply=True)
+        else:
+            self._say(lead, line)
 
     @staticmethod
     def _describe(r: Reading) -> str:
@@ -224,6 +248,8 @@ class Engine:
         prefix = []
         if r.answers:
             self._set(lead, answers=lead["answers"] | r.answers, unclear=0)
+            if r.intent in ("how_are_you", "who_are_you"):  # small talk and an answer in one message
+                prefix = [f"chat_{r.intent}"]
         if r.intent == "other_question" or not r.answers:
             prefix = self._prefix(lead, r, text)
             if prefix is None:
@@ -285,7 +311,7 @@ class Engine:
         self.note(f"Checked the calendar and offered {len(chosen)} free time{'s' if len(chosen) > 1 else ''}.")
 
     def _choose(self, lead: dict, r: Reading, text: str) -> None:
-        if r.intent in ("choose_slot", "answer") and r.slot and r.slot <= len(lead["offered"]):
+        if r.intent in ("choose_slot", "answer", *SMALL_TALK) and r.slot and r.slot <= len(lead["offered"]):
             self._book(lead, lead["offered"][r.slot - 1])
         elif r.intent == "other_times" or r.day or r.part:
             self._set(lead, unclear=0)
@@ -301,11 +327,14 @@ class Engine:
             prefix = self._prefix(lead, r, text)
             if prefix is None:
                 return
-            if set(lead["offered"]) - set(self.free_slots()):
-                self._offer(lead, "offer_other", prefix=prefix)
-            else:
-                lines = "\n".join(f"{i}. {self.readable(s)}" for i, s in enumerate(lead["offered"], 1))
-                self._say(lead, *prefix, "offer_other", wait_for_reply=True, slots=lines)
+            self._repeat_offer(lead, prefix)
+
+    def _repeat_offer(self, lead: dict, prefix: list[str]) -> None:
+        if not lead["offered"] or set(lead["offered"]) - set(self.free_slots()):
+            self._offer(lead, "offer_other", prefix=prefix)
+        else:
+            lines = "\n".join(f"{i}. {self.readable(s)}" for i, s in enumerate(lead["offered"], 1))
+            self._say(lead, *prefix, "offer_other", wait_for_reply=True, slots=lines)
 
     def _booking(self, lead: dict) -> str | None:
         rows = self._all("SELECT slot FROM bookings WHERE lead_id = ?", lead["id"])

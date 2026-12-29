@@ -18,6 +18,27 @@ DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sun
 INTENTS = ["answer", "choose_slot", "other_times", "cancel", "medical_question", "other_question",
            "talk_to_person", "stop", "unclear"]
 
+# Small talk gets a friendly fixed reply. A message that is only small talk is recognised here, without the AI.
+_YOU = r"(?:you|u|ya)"
+SMALL_TALK = {
+    "how_are_you": rf"how(?: are| r|'?re) {_YOU}(?: doing| feeling)?|how(?:'s| is|s) (?:it going|everything|your day(?: going)?)"
+                   rf"|how do {_YOU} do|what'?s up|(?:(?:i'?m |i am )?(?:good|fine|great|well)(?: thanks| thank you)? )?(?:and|how about|what about) {_YOU}",
+    "who_are_you": rf"(?:who|what) (?:are|r) {_YOU}|who is this|what(?:'s| is|s) your name"
+                   rf"|(?:are|r) {_YOU} (?:an? )?(?:real|human|robot|bot|ai|machine|person|real person|real human)",
+    "thanks": r"(?:ok |okay |great |perfect )?(?:thanks|thank (?:you|u)|thx|ty)(?: so much| very much| a lot)?",
+    "goodbye": r"(?:ok |okay )?(?:good ?bye|bye(?: bye)?|see (?:you|u|ya)(?: later| soon)?|good ?night|have a (?:nice|good|great) day)",
+    "hello": r"(?:hi|hello|hey|hiya|salam|assalamu? ?alaikum|good (?:morning|afternoon|evening))(?: there)?",
+}
+INTENTS += SMALL_TALK
+
+
+def small_talk(text: str) -> str | None:
+    t = " ".join(re.sub(r"[^\w\s']", " ", text.lower().replace("\u2019", "'")).split())
+    for kind, pattern in SMALL_TALK.items():
+        if re.fullmatch(rf"(?:{SMALL_TALK['hello']} )?(?:{pattern})(?: today| now| then)?", t):
+            return kind
+    return None
+
 
 @dataclass
 class Reading:
@@ -45,6 +66,8 @@ def _has(pattern: str, text: str) -> bool:
 
 class RuleReader:
     def read(self, text: str, context: Context) -> Reading:
+        if kind := small_talk(text):
+            return Reading(intent=kind)
         t = text.lower().replace("\u2019", "'").strip()
         r = Reading()
         for question in context.open_questions:
@@ -95,8 +118,9 @@ class GroqReader:
         self._headers = {"Authorization": f"Bearer {key}"}
 
     def read(self, text: str, context: Context) -> Reading:
-        if context.stage != "qualifying" and re.fullmatch(r"\W*(1|2|change|cancel)\W*", text, re.I):
-            return self.rules.read(text, context)  # exactly what we asked for, so no AI call is needed
+        exact = context.stage != "qualifying" and re.fullmatch(r"\W*(1|2|change|cancel)\W*", text, re.I)
+        if exact or small_talk(text):
+            return self.rules.read(text, context)  # already clear, so no AI call is needed
         try:
             return self._read(text, context)
         except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError) as error:

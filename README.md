@@ -29,6 +29,7 @@ Open http://localhost:8020. For the voice agent, use Chrome or Edge and allow th
 | Two people want the same time | The database allows one; the other gets new times |
 | No permission to message | Nothing is sent, and the team is told |
 | Customer says STOP | No more messages |
+| Small talk, such as "how are you?" | A short friendly reply, then back to the booking |
 | Medical or urgent question | Passed to a person, never answered by the assistant |
 | No reply | One follow-up after 60 minutes, cancelled when the customer replies |
 | Email service is down | The booking stays, and the emails are sent later |
@@ -55,7 +56,7 @@ needs a paid phone service connected to the same booking logic.
 .venv\Scripts\python eval\run_eval.py
 ```
 
-The first tests the booking logic for free. The second checks 12 customer messages with 12 AI calls.
+The first tests the booking logic for free. The second checks 16 customer messages with 16 AI calls.
 
 ## Before using it for a real client
 

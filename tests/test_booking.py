@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from app.engine import Engine
 from app.main import ROOT, create_app
-from app.reader import Context, GroqReader, RuleReader
+from app.reader import Context, GroqReader, RuleReader, small_talk
 
 SETTINGS = json.loads((ROOT / "settings.json").read_text(encoding="utf-8"))
 START = datetime(2027, 1, 4, 9, 0)  # a Monday
@@ -176,6 +176,45 @@ def test_unclear_twice_goes_to_a_person(engine):
     assert "didn't catch that" in say(engine, lead, "blue")
     say(engine, lead, "banana")
     assert status(engine, lead) == "needs_person"
+
+
+@pytest.mark.parametrize("text, kind", [
+    ("how are you?", "how_are_you"), ("How are u", "how_are_you"), ("hi, how r u today?", "how_are_you"), ("I'm fine, and you?", "how_are_you"),
+    ("Hello!", "hello"), ("good morning", "hello"), ("ok thanks", "thanks"), ("are you a robot?", "who_are_you"), ("Who are you", "who_are_you"),
+])
+def test_small_talk_is_answered_and_the_booking_goes_on(engine, text, kind):
+    line = SETTINGS["messages"][f"chat_{kind}"]
+    lead = new_lead(engine)
+    for _ in range(3):  # never counts as an unclear reply
+        assert say(engine, lead, text) == f"{line}\n{SETTINGS['questions'][0]['ask']}"
+    say(engine, lead, "this week", "first time", "yes")
+    offered = engine.lead(lead)["offered"]
+    reply = say(engine, lead, text)
+    assert reply.startswith(line) and "Reply 1 or 2" in reply and engine.lead(lead)["offered"] == offered
+    say(engine, lead, "1")
+    assert say(engine, lead, text).startswith(line) and status(engine, lead) == "booked"
+    assert engine.lead(lead)["notes"] == []
+
+
+def test_polite_ending_does_not_restart_a_closed_chat(engine):
+    lead = new_lead(engine)
+    say(engine, lead, "not interested")
+    assert say(engine, lead, "thank you") == SETTINGS["messages"]["chat_thanks"] and status(engine, lead) == "closed"
+    assert "this week, this month" in say(engine, lead, "hello") and status(engine, lead) == "chatting"
+
+
+@pytest.mark.parametrize("text", ["how are you treating acne?", "no thanks", "hello, this week please", "how much is it?", "thanks but cancel it"])
+def test_real_messages_are_not_mistaken_for_small_talk(text):
+    assert small_talk(text) is None
+
+
+def test_small_talk_needs_no_ai_and_can_come_with_an_answer():
+    def fail(_):
+        raise AssertionError("AI was called")
+    assert groq(fail).read("how are u?", CONTEXT).intent == "how_are_you"
+    engine = Engine(SETTINGS, groq(lambda _: groq_says(intent="how_are_you", answers={"timing": "this week"})), clock=lambda: START)
+    reply = say(engine, new_lead(engine), "hey, how are things? this week would be good")
+    assert reply == f"{SETTINGS['messages']['chat_how_are_you']}\n{SETTINGS['questions'][1]['ask']}"
 
 
 def test_other_question_is_kept_for_the_team(engine):
