@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Booking assistant demo</title>
+<meta name="description" content="Demo: an AI assistant that turns a website form into a booked visit over chat.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' rx='4' fill='%23ff5c39'/><path d='M4 8.5l3 3 5-6' fill='none' stroke='white' stroke-width='2'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700&family=Instrument+Sans:wght@400;600&display=swap">
+<style>
+:root { --ink:#231942; --soft:#e9e4fa; --mid:#cfc5f2; --coral:#ff5c39; --mint:#b9f0d3; --green:#0f6b4a; --paper:#fff; --quiet:#5d5380; --red:#b3261e; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--soft); color:var(--ink); font:400 16px/1.5 "Instrument Sans", "Segoe UI", sans-serif; }
+h1, h2 { font-family:"Bricolage Grotesque", "Segoe UI", sans-serif; margin:0; line-height:1.05; }
+h2 { font-size:22px; font-weight:600; }
+p { margin:0; }
+button, input, select { font:inherit; color:inherit; }
+button { cursor:pointer; }
+button:disabled { cursor:default; opacity:.5; }
+:focus-visible { outline:3px solid var(--coral); outline-offset:2px; }
+[hidden] { display:none !important; }
+.wrap { width:min(1320px, 100% - 40px); margin-inline:auto; }
+
+header { padding:40px 0 30px; display:grid; grid-template-columns:1.1fr 1fr; gap:24px 60px; align-items:end; }
+h1 { font-size:clamp(38px, 5vw, 66px); font-weight:700; letter-spacing:-.025em; max-width:13ch; }
+header p { font-size:18px; color:var(--quiet); max-width:52ch; }
+
+/* The route a customer takes. It fills up as the demo runs. */
+.route { display:grid; grid-template-columns:repeat(5, 1fr); list-style:none; margin:0 0 28px; padding:0; background:var(--mid); border-radius:14px; overflow:hidden; }
+.route li { padding:14px 18px; font-weight:600; color:var(--quiet); position:relative; transition:background .35s, color .35s; }
+.route li + li { border-left:2px solid var(--soft); }
+.route li.done { background:var(--ink); color:#fff; }
+.route li.now { background:var(--coral); color:var(--ink); }
+.route small { display:block; font-weight:400; font-size:14px; }
+
+.board { display:grid; grid-template-columns:300px minmax(330px, 400px) 1fr; gap:28px; align-items:start; padding-bottom:60px; }
+.side { display:grid; gap:30px; }
+form.lead { display:grid; gap:12px; margin-top:14px; }
+label { display:grid; gap:4px; font-weight:600; font-size:15px; }
+input:not([type=checkbox]), select { width:100%; background:#fff; border:1.5px solid #8f84b8; border-radius:8px; padding:9px 11px; font-weight:400; }
+label.check { grid-template-columns:22px 1fr; font-weight:400; align-items:start; gap:8px; }
+.check input { width:18px; height:18px; margin:3px 0 0; accent-color:var(--ink); }
+.go { background:var(--coral); border:0; border-radius:8px; padding:12px 16px; font-weight:600; }
+.go:hover:not(:disabled) { background:#ff7a5d; }
+.problem { color:var(--red); font-weight:600; font-size:15px; }
+.facts { margin:12px 0 0; display:grid; grid-template-columns:auto 1fr; gap:5px 14px; }
+.facts dt { color:var(--quiet); } .facts dd { margin:0; font-weight:600; overflow-wrap:anywhere; }
+
+.tests { display:grid; gap:8px; margin-top:12px; }
+.tests button { text-align:left; background:none; border:1.5px solid var(--ink); border-radius:8px; padding:9px 13px; }
+.tests button:hover:not(:disabled) { background:var(--ink); color:#fff; }
+.tests button[aria-pressed=true] { background:var(--ink); color:#fff; }
+
+.phone { background:var(--ink); border-radius:38px; padding:11px; position:sticky; top:16px; }
+.screen { background:#f4f1ea; border-radius:28px; overflow:hidden; height:min(680px, calc(100dvh - 60px)); min-height:480px; display:flex; flex-direction:column; }
+.who { background:var(--green); color:#fff; padding:12px 14px 12px 20px; display:flex; justify-content:space-between; align-items:center; gap:12px; }
+.who button { flex:none; background:#fff; color:var(--green); border:0; border-radius:20px; padding:8px 16px; font-weight:600; }
+.who button:hover:not(:disabled) { background:var(--mint); }
+.call { background:var(--ink); color:#fff; padding:18px 18px 22px; display:grid; gap:12px; justify-items:center; text-align:center; }
+.wave { display:flex; align-items:center; gap:5px; height:36px; }
+.wave i { width:6px; height:8px; border-radius:3px; background:var(--mid); }
+.call[data-phase=speaking] .wave i { background:var(--mint); animation:talk .9s ease-in-out infinite alternate; }
+.call[data-phase=listening] .wave i { background:var(--coral); animation:talk 1.6s ease-in-out infinite alternate; }
+.wave i:nth-child(2n) { animation-delay:-.35s !important; } .wave i:nth-child(3n) { animation-delay:-.7s !important; }
+@keyframes talk { to { height:34px; } }
+.call b { font-size:17px; }
+.call p { min-height:42px; max-height:84px; overflow-y:auto; font-size:15px; line-height:1.4; color:var(--mid); }
+.call div:last-child { display:flex; gap:10px; }
+.call button { border:0; border-radius:20px; padding:9px 18px; font-weight:600; background:#43366f; color:#fff; }
+.call button.end { background:var(--coral); color:var(--ink); }
+.who b { display:block; font-size:17px; } .who span { font-size:14px; }
+.chat { flex:1; overflow-y:auto; padding:16px 14px; display:flex; flex-direction:column; gap:8px; }
+.chat .empty { margin:auto; text-align:center; color:var(--quiet); max-width:24ch; }
+.m { max-width:85%; padding:8px 12px 6px; border-radius:12px; white-space:pre-wrap; overflow-wrap:anywhere; font-size:15.5px; line-height:1.4; }
+.m time { display:block; text-align:right; font-size:12px; color:#5c5c5c; margin-top:1px; }
+.bot { align-self:flex-start; background:#fff; border-top-left-radius:2px; }
+.customer { align-self:flex-end; background:#d5f5c9; border-top-right-radius:2px; }
+.typing { color:var(--quiet); font-size:14px; padding:0 4px; }
+.quick { display:flex; gap:8px; overflow-x:auto; padding:8px 12px; scrollbar-width:none; }
+.quick button { flex:none; background:#fff; border:1.5px solid var(--green); color:var(--green); border-radius:18px; padding:5px 13px; font-size:15px; }
+.quick button:hover:not(:disabled) { background:var(--mint); }
+form.write { display:flex; gap:8px; padding:8px 12px 14px; }
+form.write input { border-radius:22px; padding:10px 16px; flex:1; min-width:0; }
+form.write button { background:var(--green); color:#fff; border:0; border-radius:22px; padding:0 18px; font-weight:600; }
+
+.back { display:grid; gap:30px; min-width:0; }
+.days { display:grid; grid-template-columns:repeat(5, minmax(0, 1fr)); gap:8px; margin-top:12px; }
+.day { display:grid; gap:6px; align-content:start; text-align:center; }
+.day b { font-size:15px; }
+.slot { border-radius:6px; padding:6px 2px; background:#fff; font-size:15px; }
+.slot small { display:block; font-size:12.5px; line-height:1.1; min-height:14px; }
+.slot.taken { background:var(--mid); color:var(--quiet); } .slot.past { background:none; color:var(--quiet); }
+.slot.offered { box-shadow:inset 0 0 0 2.5px var(--coral); } .slot.yours { background:var(--coral); font-weight:600; }
+.mails { display:grid; gap:8px; margin-top:12px; }
+.none { color:var(--quiet); margin-top:8px; }
+details { background:#fff; border-radius:8px; }
+summary { cursor:pointer; padding:10px 14px; display:flex; gap:12px; justify-content:space-between; align-items:baseline; }
+summary b { font-weight:600; overflow-wrap:anywhere; }
+summary span { flex:none; font-size:14px; padding:1px 9px; border-radius:10px; background:var(--mint); }
+summary span.waiting { background:#ffd9b0; }
+details pre { margin:0; padding:2px 14px 14px; white-space:pre-wrap; overflow-wrap:anywhere; font:inherit; font-size:15px; color:var(--quiet); }
+.record { background:var(--ink); color:#fff; border-radius:14px; padding:20px 22px; }
+.record header { all:unset; display:flex; flex-wrap:wrap; justify-content:space-between; align-items:baseline; gap:6px 20px; }
+.record .cost { font-size:14px; color:var(--mid); }
+.record ol { list-style:none; margin:14px 0 0; padding:0; max-height:330px; overflow-y:auto; display:grid; gap:9px; }
+.record li { display:grid; grid-template-columns:46px 1fr; gap:10px; font-size:15px; line-height:1.4; }
+.record time { color:var(--mid); }
+.record .blocked { color:#ffc7a8; } .record .done { color:var(--mint); } .record .error { color:#ff9d92; } .record .person { color:#ffe08a; }
+
+@media (max-width:1120px) { .board { grid-template-columns:1fr minmax(330px, 400px); } .back { grid-column:1 / -1; } }
+@media (max-width:760px) {
+  header { grid-template-columns:1fr; padding-top:28px; }
+  .board { grid-template-columns:minmax(0, 1fr); }
+  .tests-box { order:3; }
+  .phone { position:static; }
+  .route li { padding:10px 6px; font-size:14px; text-align:center; } .route small { display:none; }
+  .day b { min-height:3em; }
+}
+@media (prefers-reduced-motion:reduce) { *, .wave i { transition:none !important; animation:none !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>From web form to booked visit</h1>
+    <p>You are the customer. Send the form, then type or talk in your own words, and watch the assistant fill the calendar. Lumen Skin Clinic is made up, and no real messages or emails are sent.</p>
+  </header>
+
+  <ol class="route" id="route" aria-label="Progress">
+    <li>Form<small>Customer asks</small></li><li>Questions<small>Who can book?</small></li><li>Times<small>From the calendar</small></li><li>Booked<small>Only one per time</small></li><li>Emails<small>Customer and team</small></li>
+  </ol>
+
+  <main class="board">
+    <div class="side">
+      <section id="formBox">
+        <h2>Ask for a consultation</h2>
+        <form class="lead" id="form" novalidate>
+          <label>Name<input name="name" value="Sara Demo" maxlength="80"></label>
+          <label>Phone<input name="phone" value="+971 50 555 0101" maxlength="30"></label>
+          <label>Email<input name="email" value="sara@example.com" maxlength="120"></label>
+          <label>Treatment<select name="service" id="service"></select></label>
+          <label class="check"><input type="checkbox" name="permission" checked><span>You may message me about my request</span></label>
+          <p class="problem" id="formProblem" role="alert" hidden></p>
+          <button class="go">Send request</button>
+        </form>
+      </section>
+      <section id="leadBox" hidden>
+        <h2>Customer record</h2>
+        <dl class="facts" id="facts"></dl>
+      </section>
+      <section class="tests-box">
+        <h2>Try to break it</h2>
+        <div class="tests" id="tests">
+          <button type="button" data-do="repeat">Send my last message twice</button>
+          <button type="button" data-do="form_again">Send the form again</button>
+          <button type="button" data-do="take_slot">Let someone else take time 1</button>
+          <button type="button" data-do="skip_hour">Don't reply for an hour</button>
+          <button type="button" data-do="email" aria-pressed="false">Break the email service</button>
+          <button type="button" data-do="pause" aria-pressed="false">Pause the assistant</button>
+          <button type="button" data-do="give_back" hidden>Give the chat back to the assistant</button>
+          <button type="button" data-do="restart">Start over</button>
+        </div>
+      </section>
+    </div>
+
+    <section class="phone" aria-label="Customer's phone">
+      <div class="screen">
+        <div class="who"><div><b>Lumen Skin Clinic</b><span id="who">Chat simulator</span></div><button type="button" id="callButton" disabled>Talk</button></div>
+        <div class="chat" id="chat" role="log" aria-live="polite" tabindex="0" aria-label="Chat"></div>
+        <div class="call" id="call" hidden>
+          <div class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          <b id="phase" role="status"></b>
+          <p id="words"></p>
+          <div><button type="button" id="skip">Skip to my turn</button><button type="button" class="end" id="endCall">End call</button></div>
+        </div>
+        <div class="quick" id="quick"></div>
+        <form class="write" id="write"><input name="text" maxlength="600" autocomplete="off" aria-label="Message" placeholder="Message" disabled><button disabled>Send</button></form>
+      </div>
+    </section>
+
+    <div class="back">
+      <section><h2>Calendar</h2><div class="days" id="days"></div></section>
+      <section><h2>Emails</h2><p class="none" id="noMail">The customer and the team each get one after booking.</p><div class="mails" id="mails"></div></section>
+      <section class="record"><header><h2>What happened</h2><span class="cost" id="cost"></span></header><ol id="log" tabindex="0" aria-label="Activity log"></ol></section>
+    </div>
+  </main>
+</div>
+
+<script src="/voice.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const newId = () => crypto.randomUUID?.() ?? "10000000-1000-4000-8000-100000000000".replace(/[018]/g, c => (+c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> +c / 4).toString(16));
+const make = (tag, className, text) => { const n = document.createElement(tag); if (className) n.className = className; if (text != null) n.textContent = text; return n; };
+const statuses = { chatting: "Chatting", booked: "Booked", needs_person: "Waiting for a person", stopped: "Opted out", no_permission: "No permission to message", not_qualified: "Cannot book yet", closed: "Closed" };
+let demo = newId(), state, last, lastForm, busy = false;
+
+async function post(path, body) {
+  const response = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ demo, ...body }), signal: AbortSignal.timeout(40000) });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw Error(typeof data.detail === "string" ? data.detail : "That didn't work. Check what you entered and try again.");
+  return data;
+}
+
+function ideas(s) {
+  if (!s.lead || s.paused || !["chatting", "booked", "closed"].includes(s.lead.status)) return [];
+  if (s.lead.stage === "booked") return ["CHANGE", "CANCEL"];
+  if (s.lead.stage === "offering") return s.lead.offered.length ? ["1", "2", "Thursday afternoon?", "Is it safe if I'm pregnant?"] : ["I'd like to book again"];
+  return { timing: ["As soon as I can", "Just looking for now", "This week, first time, I'm 25"], had_before: ["Never tried it", "Yes, twice"], adult: ["Yes, I'm 25", "I'm 16"] }[["timing", "had_before", "adult"].find(k => !(k in s.lead.answers))] ?? [];
+}
+
+function show(s) {
+  state = s;
+  const lead = s.lead, chat = $("chat");
+  $("formBox").hidden = !!lead; $("leadBox").hidden = !lead;
+
+  const booked = lead?.booking, sent = s.emails.some(m => m.sent), step = !lead ? 0 : booked ? (sent ? 5 : 4) : lead.stage === "offering" ? 2 : 1;
+  [...$("route").children].forEach((li, i) => { li.className = i < step ? "done" : i === step ? "now" : ""; if (i === step) li.setAttribute("aria-current", "step"); else li.removeAttribute("aria-current"); });
+
+  if (lead) {
+    const rows = [["Status", statuses[lead.status]], ["Name", lead.name], ["Phone", lead.phone], ["Wants", lead.service]];
+    for (const [k, v] of Object.entries(lead.answers)) rows.push([{ timing: "When", had_before: "Had it before", adult: "18 or older" }[k] ?? k, v]);
+    if (lead.booking) rows.push(["Visit", lead.booking]);
+    if (lead.notes.length) rows.push(["To answer", lead.notes.join(" / ")]);
+    if (lead.follow_up_at) rows.push(["Follow-up", `${lead.follow_up_at} if no reply`]);
+    $("facts").replaceChildren(...rows.flatMap(([k, v]) => [make("dt", "", k), make("dd", "", v)]));
+  }
+
+  chat.replaceChildren(...(s.messages.length ? s.messages.map(m => { const b = make("div", `m ${m.sender}`, m.text); b.append(make("time", "", m.at)); return b; })
+    : [make("p", "empty", lead ? "No message was sent, because the customer didn't give permission." : "Send the form and the first message arrives here.")]));
+  chat.scrollTop = chat.scrollHeight;
+  $("who").textContent = s.paused ? "Assistant paused" : lead?.status === "needs_person" ? "A person is taking over" : "Chat simulator";
+
+  $("quick").replaceChildren(...ideas(s).map(text => { const b = make("button", "", text); b.type = "button"; b.onclick = () => say(text); return b; }));
+
+  const names = { yours: "Booked", taken: "Taken", offered: "Offered", past: "Past", free: "" };
+  $("days").replaceChildren(...s.calendar.map(d => { const day = make("div", "day"); day.append(make("b", "", d.day), ...d.times.map(t => { const c = make("div", `slot ${t.state}`, t.time); c.append(make("small", "", names[t.state])); return c; })); return day; }));
+
+  const opened = new Set([...$("mails").querySelectorAll("details[open]")].map(d => d.dataset.key));
+  $("noMail").hidden = s.emails.length > 0;
+  $("mails").replaceChildren(...s.emails.map(m => {
+    const d = make("details"), top = make("summary"), key = m.recipient + m.subject;
+    d.dataset.key = key; d.open = opened.has(key);
+    top.append(make("b", "", m.subject), make("span", m.sent ? "" : "waiting", m.sent ? "Sent" : "Waiting"));
+    d.append(top, make("pre", "", `To: ${m.recipient}\n\n${m.body}`));
+    return d;
+  }));
+
+  $("log").replaceChildren(...s.log.map(l => { const li = make("li", l.level); li.append(make("time", "", l.at), make("span", "", l.text)); return li; }));
+  const u = s.usage;
+  $("cost").textContent = !s.ai ? "AI off, keyword rules only" : `${u.ai_calls} AI call${u.ai_calls === 1 ? "" : "s"}, ${(u.tokens_in + u.tokens_out).toLocaleString("en")} tokens`;
+  controls();
+}
+
+function controls() {
+  const lead = state?.lead, set = (name, off) => { document.querySelector(`[data-do=${name}]`).disabled = off || busy; };
+  set("repeat", !last || !lead); set("form_again", !lead); set("take_slot", !lead?.offered.length); set("skip_hour", !lead); set("email", false); set("pause", false); set("give_back", false); set("restart", !lead);
+  const press = (name, on, onText, offText) => { const b = document.querySelector(`[data-do=${name}]`); b.setAttribute("aria-pressed", !!on); b.textContent = on ? onText : offText; };
+  press("email", state?.email_down, "Fix the email service", "Break the email service");
+  press("pause", state?.paused, "Switch the assistant back on", "Pause the assistant");
+  document.querySelector("[data-do=give_back]").hidden = lead?.status !== "needs_person";
+  const { text } = $("write").elements;
+  text.disabled = !lead; $("write").querySelector("button").disabled = !lead || busy;
+  $("quick").querySelectorAll("button").forEach(b => b.disabled = busy);
+  $("form").querySelector(".go").disabled = busy;
+  $("callButton").disabled = !lead || busy || Voice.active();
+}
+
+async function run(work, onError) {
+  if (busy) return;
+  busy = true; controls();
+  try { const s = await work(); busy = false; if (s) show(s); }
+  catch (error) { busy = false; (onError ?? (m => { const p = make("p", "typing", m); $("chat").append(p); p.scrollIntoView({ block: "end" }); }))(error.name === "TimeoutError" || error instanceof TypeError ? "Can't reach the server. Try again." : error.message); }
+  finally { controls(); }
+}
+
+const say = (text, id = newId()) => run(async () => {
+  const isNew = last?.id !== id;
+  last = { text, id };
+  if (isNew) $("chat").append(make("div", "m customer", text));
+  $("chat").append(make("p", "typing", "Reading..."));
+  $("chat").scrollTop = $("chat").scrollHeight;
+  $("write").elements.text.value = "";
+  return post("/api/message", { id, text });
+}).then(() => { if (!Voice.active() && matchMedia("(hover:hover)").matches) $("write").elements.text.focus({ preventScroll: true }); });
+
+$("write").addEventListener("submit", e => { e.preventDefault(); const text = e.target.elements.text.value.trim(); if (text) say(text); });
+$("form").addEventListener("submit", e => {
+  e.preventDefault();
+  const f = e.target.elements, fail = (text, field) => { $("formProblem").textContent = text; $("formProblem").hidden = false; field?.focus(); };
+  $("formProblem").hidden = true;
+  if (!f.name.value.trim()) return fail("Enter your name.", f.name);
+  if (!/(\d\D*){7}/.test(f.phone.value)) return fail("Enter a phone number with at least 7 digits.", f.phone);
+  if (!/^\S+@\S+\.\S+$/.test(f.email.value)) return fail("Enter an email address, like sara@example.com.", f.email);
+  lastForm = { name: f.name.value, phone: f.phone.value, email: f.email.value, service: f.service.value, permission: f.permission.checked };
+  run(() => post("/api/form", lastForm), fail).then(() => { if (state?.lead && innerWidth <= 760) document.querySelector(".phone").scrollIntoView({ block: "start" }); });
+});
+$("tests").addEventListener("click", e => {
+  const name = e.target.closest("button")?.dataset.do;
+  if (!name) return;
+  if (name === "repeat") return say(last.text, last.id);
+  if (name === "form_again") return run(() => post("/api/form", { ...lastForm, permission: true }));
+  if (name === "restart") { Voice.end(); last = null; $("mails").replaceChildren(); }
+  const action = { email: state?.email_down ? "email_on" : "email_off", pause: state?.paused ? "unpause" : "pause" }[name] ?? name;
+  run(() => post("/api/action", { do: action, slot: name === "take_slot" ? state.lead.offered[0] : null }));
+});
+
+/* ---------- voice ---------- */
+const botTexts = () => (state?.messages ?? []).filter(m => m.sender === "bot").map(m => m.text);
+function callScreen(on) {
+  $("call").hidden = !on; $("quick").hidden = $("write").hidden = on; $("callButton").hidden = on;
+  $("chat").scrollTop = $("chat").scrollHeight;
+  controls();
+}
+$("callButton").addEventListener("click", () => {
+  Voice.start({
+    greeting: botTexts().at(-1) ?? "Hello, this is Lumen Skin Clinic. How can I help?",
+    stage: () => state.lead?.stage,
+    async send(text) {
+      const id = newId(), before = botTexts().length;
+      await say(text, id);
+      if (!state.messages.some(m => m.id === id)) return null;
+      return { texts: botTexts().slice(before), over: ["needs_person", "stopped", "not_qualified"].includes(state.lead?.status) };
+    },
+    onChange(phase, words) {
+      $("call").dataset.phase = phase;
+      const label = { speaking: "Assistant is speaking", listening: "Your turn, speak now", thinking: "One moment" }[phase];
+      if ($("phase").textContent !== label) $("phase").textContent = label;
+      $("words").textContent = words;
+      $("skip").hidden = phase !== "speaking";
+    },
+    onEnd(reason) {
+      callScreen(false);
+      if (reason) { const p = make("p", "typing problem", reason); p.setAttribute("role", "alert"); $("chat").append(p); $("chat").scrollTop = $("chat").scrollHeight; }
+      $("callButton").focus({ preventScroll: true });
+    },
+  });
+  if (Voice.active()) callScreen(true);
+});
+$("skip").addEventListener("click", () => Voice.skip());
+$("endCall").addEventListener("click", () => Voice.end());
+addEventListener("pagehide", () => Voice.end());
+
+fetch("/api/services").then(r => r.json()).then(d => $("service").replaceChildren(...d.services.map(s => make("option", "", s)))).catch(() => {});
+run(() => post("/api/action", { do: "state" }));
+</script>
+</body>
+</html>
