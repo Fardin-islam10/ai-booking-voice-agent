@@ -1,5 +1,9 @@
 # Booking assistant with voice (demo)
 
+**Live demo:** https://ai-booking-voice-agent.onrender.com
+
+The first visit can take about a minute, because the free server sleeps when nobody is using it.
+
 Turns a website form into a booked visit. The customer types or talks in their own words. The assistant asks
 the clinic's questions, checks who can book, offers free times, books one, and writes an email to the customer and the team.
 
